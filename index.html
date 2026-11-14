@@ -757,7 +757,7 @@ td.r,th.r{text-align:right}
       <button role="tab" aria-selected="false" data-view="admin" id="tab-admin">Productos</button>
     </nav>
     <button id="btn-instalar">⬇ Instalar app</button>
-    <div class="sync" id="sync"><i></i><span>Conectando…</span></div><span class="ver" id="app-ver">v 13 nov 01:45</span>
+    <div class="sync" id="sync"><i></i><span>Conectando…</span></div><span class="ver" id="app-ver">v 14 nov 17:10</span>
   </header>
 
   <main>
@@ -2134,7 +2134,79 @@ $('#me-ok').onclick = ()=>{
   etqSel = [...$('#me-lista').querySelectorAll('input:checked')].map(i=>i.value);
   cierraSelEtq(); printEtiquetas(undefined, true);
 };
+// Arma las etiquetas en #ticket. Lo usan el pedido abierto y las ventas ya cobradas.
+function pintaEtiquetas(etqs, pedido){
+  const c = state.cfg;
+  const hoja = aplicaPapel(true);
+  $('#ticket').innerHTML = '<div class="etq-hoja">' + etqs.map((e,i)=>`
+    <div class="etq">
+      <div class="ecab">
+        ${window.LOGO_TICKET ? `<img class="elogo" src="${window.LOGO_TICKET}" alt="">` : ''}
+        <div class="etit">
+          <div class="marca">${esc(c.nombre||'La Vaquita Feliz')}</div>
+          ${(()=>{ const r=redesEtq(c); return r?`<div class="eredes">${r}</div>`:''; })()}
+          ${e.firma ? `<img class="qimg" src="${e.firma}" alt="">` : `<div class="q">${esc(e.quien||'Sin nombre')}</div>`}
+          <div class="d">${esc(pedido||'Para llevar')}${e.deN?'<span class="sep"> &middot; </span><b>'+e.de+' de '+e.deN+'</b>':''}</div>
+        </div>
+      </div>
+      ${e.nota?`<div class="nota">${esc(e.nota)}</div>`:''}
+      <div class="ebarra"></div>
+      <div class="lista">${e.lineas.map(l=>{ const d = l.d!==undefined ? l.d : descLinea(l);
+        return `<div class="lin"><div class="it"><b>${l.qty}</b> ${esc(l.nombre)}</div>`+(d?`<div class="itd">${esc(d)}</div>`:'')+`</div>`; }).join('')}</div>
+      <div class="ezona">
+        ${cuponEtq(c)}
+        ${resenaEtq(c)}
+      </div>
+      ${c.msg?`<div class="egracias">${esc(c.msg)}</div>`:''}
+    </div>
+    ${(!hoja && i<etqs.length-1)?'<div class="corte">&#9986; cortar</div>':''}`).join('') + '</div>' + (hoja ? '' : '<br><br>');
+}
+// Parte en N etiquetas lo que se puede repartir parejo (5 paquetes iguales -> 5 etiquetas).
+function separaEtqs(etqs){
+  const out = [];
+  etqs.forEach(e=>{
+    if(e.veces>1){
+      for(let k=1;k<=e.veces;k++)
+        out.push({...e, lineas: e.lineas.map(l=>({...l, qty: l.qty/e.veces})), de:k, deN:e.veces});
+    } else if(e.porPieza){
+      let k=0;
+      e.lineas.forEach(l=>{ for(let j=0;j<l.qty;j++){ k++; out.push({...e, lineas:[{...l, qty:1}], de:k, deN:e.porPieza}); } });
+    } else out.push(e);
+  });
+  return out;
+}
+// ---------- etiquetas de una venta YA COBRADA (pestana Ventas) ----------
+// Si se cobro sin imprimir las etiquetas, el pedido ya se cerro y no habia de donde sacarlas.
+// La venta guarda que pidio cada persona (items[].w y quienes), asi que se arman desde ahi. Salen todas.
+let etqVenta = null;   // {etqs, pedido} mientras se pregunta si se separan
+function gruposEtiquetaVenta(sale){
+  const items = sale.items||[];
+  const ids = [...new Set(items.map(i=>i.w||'').filter(Boolean))];
+  return [...ids, ''].map(id=>{
+    const lineas = items.filter(i=>(i.w||'')===id).map(i=>({nombre:i.n, precio:i.p, qty:i.q, d:i.d||''}));
+    if(!lineas.length) return null;
+    const q = id ? (sale.quienes||[]).find(x=>x.id===id) : null;
+    const e = { key:id||'general', quien: id ? ((q&&q.n)||'') : 'GENERAL', firma:(q&&q.f)||'', nota:(q&&q.t)||'',
+                lineas, veces: vecesSeparables(lineas) };
+    const piezas = lineas.reduce((a,l)=>a+l.qty,0);
+    e.porPieza = (!id && e.veces===1 && piezas>1) ? piezas : 0;
+    return e;
+  }).filter(Boolean);
+}
+function printEtiquetasVenta(sale, separar){
+  if(!sale) return;
+  const etqs = gruposEtiquetaVenta(sale);
+  if(!etqs.length){ toast('Esta venta no tiene productos'); return; }
+  const pedido = String(sale.nota||'').trim();
+  if(separar === undefined && etqs.some(e=>e.veces>1 || e.porPieza)){ etqVenta = {sale}; preguntaPartir(etqs); return; }
+  etqVenta = null;
+  const fin = separar ? separaEtqs(etqs) : etqs;
+  pintaEtiquetas(fin, pedido);
+  toast(fin.length+' etiqueta'+(fin.length===1?'':'s')+' · venta '+sale.folio);
+  imprimir();
+}
 function printEtiquetas(separar, yaEscogidas){
+  etqVenta = null;
   // Sirve en Pedido, en Mesa y en Rapida: en los dos ultimos no hay personas,
   // asi que sale una etiqueta por paquete, que es como se usan de todos modos.
   const m = mesaActiva();
@@ -2161,43 +2233,8 @@ function printEtiquetas(separar, yaEscogidas){
   // se anotan como impresas con lo que llevan ahorita
   if(m){ m.etqImp = m.etqImp || {}; etqs.forEach(e=>{ m.etqImp[e.key] = e.huella; }); saveMesas(); renderCart(); }
   etqSel = null;
-  if(separar){
-    const out = [];
-    etqs.forEach(e=>{
-      if(e.veces>1){
-        for(let k=1;k<=e.veces;k++)
-          out.push({...e, lineas: e.lineas.map(l=>({...l, qty: l.qty/e.veces})), de:k, deN:e.veces});
-      } else if(e.porPieza){
-        let k=0;
-        e.lineas.forEach(l=>{ for(let j=0;j<l.qty;j++){ k++; out.push({...e, lineas:[{...l, qty:1}], de:k, deN:e.porPieza}); } });
-      } else out.push(e);
-    });
-    etqs = out;
-  }
-  const redes = (c.redes||'').trim();
-  const hoja = aplicaPapel(true);
-  $('#ticket').innerHTML = '<div class="etq-hoja">' + etqs.map((e,i)=>`
-    <div class="etq">
-      <div class="ecab">
-        ${window.LOGO_TICKET ? `<img class="elogo" src="${window.LOGO_TICKET}" alt="">` : ''}
-        <div class="etit">
-          <div class="marca">${esc(c.nombre||'La Vaquita Feliz')}</div>
-          ${(()=>{ const r=redesEtq(c); return r?`<div class="eredes">${r}</div>`:''; })()}
-          ${e.firma ? `<img class="qimg" src="${e.firma}" alt="">` : `<div class="q">${esc(e.quien||'Sin nombre')}</div>`}
-          <div class="d">${esc(m?m.nombre:'Para llevar')}${e.deN?'<span class="sep"> &middot; </span><b>'+e.de+' de '+e.deN+'</b>':''}</div>
-        </div>
-      </div>
-      ${e.nota?`<div class="nota">${esc(e.nota)}</div>`:''}
-      <div class="ebarra"></div>
-      <div class="lista">${e.lineas.map(l=>{ const d=descLinea(l);
-        return `<div class="lin"><div class="it"><b>${l.qty}</b> ${esc(l.nombre)}</div>`+(d?`<div class="itd">${esc(d)}</div>`:'')+`</div>`; }).join('')}</div>
-      <div class="ezona">
-        ${cuponEtq(c)}
-        ${resenaEtq(c)}
-      </div>
-      ${c.msg?`<div class="egracias">${esc(c.msg)}</div>`:''}
-    </div>
-    ${(!hoja && i<etqs.length-1)?'<div class="corte">&#9986; cortar</div>':''}`).join('') + '</div>' + (hoja ? '' : '<br><br>');
+  if(separar) etqs = separaEtqs(etqs);
+  pintaEtiquetas(etqs, m?m.nombre:'');
   toast(etqAviso || (etqs.length+' etiqueta'+(etqs.length===1?'':'s'))); etqAviso='';
   imprimir();
 }
@@ -2207,7 +2244,7 @@ $('#btn-etiquetas').onclick=()=>printEtiquetas();
 // volver a la app) revisa si GitHub ya tiene otra version; si si, avisa. Si no hay nada a medias
 // (sin modal abierto y la venta rapida vacia) se actualiza sola. Los pedidos viven en la tablet,
 // asi que recargar no los pierde.
-const APP_VER = '13 nov 01:45';
+const APP_VER = '14 nov 17:10';
 async function revisaVersion(){
   if(location.protocol==='file:') return;
   try{
@@ -2237,9 +2274,9 @@ function preguntaPartir(etqs){
   $('#m-partir').classList.add('open');
 }
 function cierraPartir(){ $('#m-partir').classList.remove('open'); }
-$('#mp3-no').onclick=()=>{ cierraPartir(); printEtiquetas(false, true); };
-$('#mp3-si').onclick=()=>{ cierraPartir(); printEtiquetas(true, true); };
-$('#mp3-close').onclick=()=>{ etqSel=null; cierraPartir(); };
+$('#mp3-no').onclick=()=>{ cierraPartir(); if(etqVenta) printEtiquetasVenta(etqVenta.sale, false); else printEtiquetas(false, true); };
+$('#mp3-si').onclick=()=>{ cierraPartir(); if(etqVenta) printEtiquetasVenta(etqVenta.sale, true); else printEtiquetas(true, true); };
+$('#mp3-close').onclick=()=>{ etqSel=null; etqVenta=null; cierraPartir(); };
 
 function addToCart(p, precio){
   const q = pedidoActivo() ? (quienSel||null) : null;
@@ -2336,6 +2373,9 @@ $('#btn-cobrar').onclick=openCobrar;
 $('#btn-cobrar-exacto').onclick=async()=>{
   if(!state.cart.length) return;
   const t=cartTotal();
+  const m0=mesaActiva();
+  // Un toque sin querer cerraba el pedido y ya no se podian sacar las etiquetas: se pregunta antes.
+  if(!confirm('\u00bfCobrar '+money(t)+' en EFECTIVO'+(m0?' y cerrar el pedido "'+m0.nombre+'"':'')+'?\n\n'+cartCount()+' art\u00edculo'+(cartCount()===1?'':'s')+'. Se imprime el ticket y la cuenta se cierra.')) return;
   const now=new Date(); const dia=todayKey(now);
   const folio = dia.replace(/-/g,'').slice(2)+'-'+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0')+String(now.getSeconds()).padStart(2,'0');
   const m=mesaActiva();
@@ -2817,11 +2857,12 @@ function renderHist(){
       <td class="items-cell">${v.items.map(i=>`${i.q}× ${esc(i.n)}`).join(', ')}${v.nota?` · <i>${esc(v.nota)}</i>`:''}</td>
       <td><span class="tag">${v.pago}</span></td>
       <td class="r num" style="${v.cancelada?'text-decoration:line-through;color:var(--muted)':''}">${money(v.total)}</td>
-      <td style="white-space:nowrap"><button class="mini" data-print="${v.folio}">🖨</button> ${v.cancelada?'':`<button class="mini danger" data-cancel="${v.folio}">Cancelar</button>`}</td>
+      <td style="white-space:nowrap"><button class="mini" data-print="${v.folio}" title="Volver a imprimir el ticket">🖨 Ticket</button> <button class="mini" data-etq="${v.folio}" title="Imprimir todas las etiquetas de esta venta">🏷️ Etiquetas</button> ${v.cancelada?'':`<button class="mini danger" data-cancel="${v.folio}">Cancelar</button>`}</td>
     </tr>`).join('') : `<tr><td colspan="6" class="empty">Sin ventas este día.</td></tr>`;
 }
 $('#h-rows').addEventListener('click',async e=>{
   const p=e.target.closest('[data-print]'); if(p){ printTicket(state.histSales[p.dataset.print]); return; }
+  const q=e.target.closest('[data-etq]'); if(q){ printEtiquetasVenta(state.histSales[q.dataset.etq]); return; }
   const c=e.target.closest('[data-cancel]'); if(c){ const s={...state.histSales[c.dataset.cancel]}; if(confirm(`¿Cancelar la venta ${s.folio} de ${money(s.total)}?`)){ await cancelSale(s); } }
 });
 $('#h-date').value=state.histDate;
