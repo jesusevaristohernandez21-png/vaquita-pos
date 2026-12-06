@@ -757,7 +757,7 @@ td.r,th.r{text-align:right}
       <button role="tab" aria-selected="false" data-view="admin" id="tab-admin">Productos</button>
     </nav>
     <button id="btn-instalar">⬇ Instalar app</button>
-    <div class="sync" id="sync"><i></i><span>Conectando…</span></div><span class="ver" id="app-ver">v 14 nov 17:10</span>
+    <div class="sync" id="sync"><i></i><span>Conectando…</span></div><span class="ver" id="app-ver">v 6 dic 09:00</span>
   </header>
 
   <main>
@@ -2244,7 +2244,7 @@ $('#btn-etiquetas').onclick=()=>printEtiquetas();
 // volver a la app) revisa si GitHub ya tiene otra version; si si, avisa. Si no hay nada a medias
 // (sin modal abierto y la venta rapida vacia) se actualiza sola. Los pedidos viven en la tablet,
 // asi que recargar no los pierde.
-const APP_VER = '14 nov 17:10';
+const APP_VER = '6 dic 09:00';
 async function revisaVersion(){
   if(location.protocol==='file:') return;
   try{
@@ -2427,7 +2427,8 @@ const MESES3=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV',
 const MESES_L=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 // La palabra clave puede cambiar cada mes para que no la repitan de un mes a otro.
 // Palabras distintas por mes: no se adivinan y no sirve la del mes pasado.
-const PALABRAS_MES=['PENCA','MAGUEY','BORREGO','CONSOME','MIXIOTE','TATEMA','PANCITA','SALSERO','HORNO','PULQUE','NOPAL','CAZUELA'];
+// Van en orden de enero a diciembre. Enero y diciembre los escogio Jesus (6 dic 2026).
+const PALABRAS_MES=['REYES MAGOS','MAGUEY','BORREGO','CONSOME','MIXIOTE','TATEMA','PANCITA','SALSERO','HORNO','PULQUE','NOPAL','PI\u00d1ATA'];
 function palabraDelMes(d){
   d = d || new Date();
   return PALABRAS_MES[(d.getFullYear()*12 + d.getMonth()) % PALABRAS_MES.length];
